@@ -62,4 +62,37 @@ describe('scheduler', () => {
     expect(spy).not.toHaveBeenCalled();
     expect(s.nextRunAt()).toBeNull();
   });
+
+  it('syncs only the PR sources every minute while PRs are active', async () => {
+    const spy = vi.spyOn(core, 'syncAll');
+    let active = true;
+    const s = createScheduler({
+      core,
+      logger: pino({ level: 'silent' }),
+      initialDelayMs: 1000,
+      activePrs: () => active,
+    });
+    s.start();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(spy).toHaveBeenLastCalledWith();
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(spy).toHaveBeenLastCalledWith(['github', 'tfs']);
+
+    // The full sync keeps its own interval.
+    await vi.advanceTimersByTimeAsync(4 * 60_000);
+    expect(spy).toHaveBeenCalledTimes(6);
+    expect(spy).toHaveBeenLastCalledWith();
+
+    active = false;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(spy).toHaveBeenCalledTimes(7); // armed while still active
+    await vi.advanceTimersByTimeAsync(4 * 60_000 - 1);
+    expect(spy).toHaveBeenCalledTimes(7);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(spy).toHaveBeenCalledTimes(8);
+    expect(spy).toHaveBeenLastCalledWith();
+    s.stop();
+  });
 });

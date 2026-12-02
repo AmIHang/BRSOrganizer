@@ -105,7 +105,8 @@ const allowedOrigins = [
 ];
 
 const token = getOrCreateAccessToken(secrets);
-const scheduler = createScheduler({ core, logger });
+// PRs with a local clone are being worked on: their sources are synced every minute.
+const scheduler = createScheduler({ core, logger, activePrs: () => prWorkspace.hasClones() });
 
 // PR scripts: runtime\scripts\pr next to daemon.mjs (app install) or packages\daemon\scripts\pr (repo).
 const here = dirname(fileURLToPath(import.meta.url));

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { listen } from '@tauri-apps/api/event';
+  import { getCurrentWindow } from '@tauri-apps/api/window';
   import { enable, isEnabled, openUrl } from './lib/system';
   import { onMount } from 'svelte';
   import ItemRow from './components/ItemRow.svelte';
@@ -246,6 +247,7 @@
         .catch(() => undefined);
     }
 
+    let lastSyncAt = Date.now();
     const unsubscribe = subscribe(
       (event) => {
         if (event.type === 'items-changed') {
@@ -255,6 +257,7 @@
         if (event.type === 'items-added') void announceNewItems(event.data.items);
         if (event.type === 'notice') void announceNotice(event.data.title, event.data.body);
         if (event.type === 'sync-finished') {
+          lastSyncAt = Date.now();
           void refreshStatus();
           void refreshCloneSync();
         }
@@ -279,6 +282,12 @@
     const otmaTick = setInterval(pollOtma, 10 * 60_000);
 
     const unlisten = listen('tray-sync', () => void syncNow()).catch(() => () => undefined);
+    // Back at the window: show what changed meanwhile instead of waiting for the next sync.
+    const unlistenFocus = getCurrentWindow()
+      .onFocusChanged(({ payload: focused }) => {
+        if (focused && !syncing && Date.now() - lastSyncAt > 60_000) void syncNow();
+      })
+      .catch(() => () => undefined);
 
     return () => {
       unsubscribe();
@@ -287,6 +296,7 @@
       clearInterval(updateTick);
       clearInterval(otmaTick);
       void unlisten.then((f) => f());
+      void unlistenFocus.then((f) => f());
     };
   });
 </script>

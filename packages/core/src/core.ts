@@ -12,6 +12,7 @@ import type { FetchText } from './sync/ics.js';
 import type { MailboxReader } from './sync/mail-prs.js';
 import type { CalendarReader } from './sync/outlook-calendar.js';
 import type { TfsTransport } from './sync/tfs.js';
+import type { ExternalSource } from './db/schema.js';
 import { buildSources, type SourceStatus } from './sync/sources.js';
 
 export interface CoreOptions {
@@ -34,8 +35,8 @@ export interface Core {
   secrets: SecretStore;
   events: CoreEvents;
   clock: Clock;
-  /** Runs all enabled and configured sources. */
-  syncAll(): Promise<{ results: SyncResult[]; status: SourceStatus }>;
+  /** Runs all enabled and configured sources, or only those listed in `only`. */
+  syncAll(only?: readonly ExternalSource[]): Promise<{ results: SyncResult[]; status: SourceStatus }>;
   sourceStatus(): SourceStatus;
   close(): void;
 }
@@ -69,9 +70,10 @@ export function createCore(options: CoreOptions = {}): Core {
     secrets,
     events,
     clock,
-    async syncAll() {
+    async syncAll(only) {
       const { sources: list, status } = sources();
-      return { results: await sync.runAll(list), status };
+      const run = only ? list.filter((s) => only.includes(s.id)) : list;
+      return { results: await sync.runAll(run), status };
     },
     sourceStatus: () => sources().status,
     close: () => handle.close(),

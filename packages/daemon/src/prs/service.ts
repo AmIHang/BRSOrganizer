@@ -381,6 +381,8 @@ function implementSteps(todo: Item, project: string, key: string | undefined, sc
 export class PrWorkspace {
   private syncCache: { at: number; value: Record<string, CloneSync> } | null = null;
   private syncRunning: Promise<Record<string, CloneSync>> | null = null;
+  /** Survives `invalidateCloneSync`, so the scheduler keeps its fast lane meanwhile. */
+  private anyCloned = false;
 
   constructor(private readonly deps: PrWorkspaceDeps) {}
 
@@ -406,11 +408,17 @@ export class PrWorkspace {
         if (ref && repo) out[item.id] = await cloneSync(repo, ref.id);
       }
       this.syncCache = { at: Date.now(), value: out };
+      this.anyCloned = Object.values(out).some((c) => c.cloned);
       return out;
     })().finally(() => {
       this.syncRunning = null;
     });
     return this.syncRunning;
+  }
+
+  /** Is any open PR cloned locally? From the last clone states, so no git call. */
+  hasClones(): boolean {
+    return this.anyCloned;
   }
 
   /** Forget cached clone states (after clone/update/remove/merge). */
