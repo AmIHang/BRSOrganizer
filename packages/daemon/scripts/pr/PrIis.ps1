@@ -163,7 +163,9 @@ try {
             ForEach-Object { Write-Host "Beende w3wp.exe (PID $($_.ProcessId))"; Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 
         if ($DeletePath) {
-            if (-not (Test-Path (Join-Path $DeletePath '.git\clone-branch'))) { throw "$DeletePath ist kein Klon von Clone-Branch.ps1 - wird nicht geloescht." }
+            # A PR<nr> folder without .git is what an interrupted deletion left over (see Remove-PrClone.ps1).
+            $remains = -not (Test-Path (Join-Path $DeletePath '.git')) -and (Split-Path $DeletePath -Leaf) -match '^PR\d+$'
+            if (-not $remains -and -not (Test-Path (Join-Path $DeletePath '.git\clone-branch'))) { throw "$DeletePath ist kein Klon von Clone-Branch.ps1 - wird nicht geloescht." }
             Write-Host "Loesche $DeletePath ..."
             for ($i = 1; $i -le 6 -and (Test-Path $DeletePath); $i++) {
                 # \\?\ umgeht das 260-Zeichen-Limit beim Loeschen

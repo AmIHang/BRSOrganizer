@@ -177,6 +177,18 @@ export interface PrDetails {
       };
 }
 
+/** Leftover of the PR workspace (settings → Aufräumen). */
+export interface Leftover {
+  /** The folder, or `pool:<name>` for an IIS app pool whose folder is gone. */
+  id: string;
+  kind: 'pr' | 'todo' | 'pool';
+  customer: string;
+  path: string;
+  pool: string | null;
+  /** Why it should rather stay (not preselected). */
+  note: string | null;
+}
+
 export interface CompleteResult {
   status: string;
   mergeStatus: string | null;

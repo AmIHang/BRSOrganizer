@@ -25,9 +25,11 @@ $scriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyI
 $Path = [IO.Path]::GetFullPath($Path.Trim('"').TrimEnd('\'))
 $pool = Split-Path $Path -Leaf
 
+# A PR<nr> folder without .git is what an interrupted deletion left over: it may go.
 if (-not (Test-Path $Path)) {
     Write-Host "Ordner $Path existiert nicht (mehr) - entferne nur App-Pool $pool, falls vorhanden."
-} elseif (-not (Test-Path (Join-Path $Path '.git\clone-branch'))) {
+} elseif (-not (Test-Path (Join-Path $Path '.git\clone-branch')) -and
+          ((Test-Path (Join-Path $Path '.git')) -or $pool -notmatch '^PR\d+$')) {
     throw "$Path wurde nicht von Clone-Branch.ps1 angelegt - wird nicht geloescht."
 }
 

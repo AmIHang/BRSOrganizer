@@ -487,6 +487,26 @@ describe('PR workspace via REST', () => {
     });
   });
 
+  it('stores the TFVC workspace folder the script had to take outside', async () => {
+    h.core.settings.update({
+      workspace: { projectFolders: { Altkunde: 'C:\\_work\\Altkunde\\' } },
+    });
+    const todo = h.core.items.addTodo({ title: 'T', notes: 'mach es' }, 'user');
+    h.core.items.updateTodo(todo.id, { project: 'Altkunde' }, 'user');
+    const name = `Todo-${todo.id.slice(-6).toLowerCase()}`;
+    const outside = `C:\\Users\\me\\BRSOrganizer-Agents\\Altkunde\\${name}`;
+    hidden = { code: 0, stdout: `WORKTREE: ${outside}\r\nAGENT-MODE: background\r\n`, stderr: '' };
+    const r = await raw(h.port, {
+      method: 'POST',
+      path: `/api/prs/todos/${todo.id}/agent`,
+      headers: auth,
+    });
+    expect(r.status).toBe(202);
+    rmSync(dirname(launched[0]!.args![3]!), { recursive: true });
+    expect(r.json()).toMatchObject({ worktree: outside, mode: 'background' });
+    expect(h.core.items.get(todo.id).meta).toMatchObject({ agentWorktree: outside });
+  });
+
   it('hands a todo in a project to an agent in a new worktree of the project repo', async () => {
     h.core.settings.update({ workspace: { projectsRoot: root } });
     const todo = h.core.items.addTodo(
@@ -572,6 +592,60 @@ describe('PR workspace via REST', () => {
     rmSync(dirname(second.args![11]!), { recursive: true });
     expect(prompt2).toContain('BRS_TICKET_PASSWORD');
     expect(prompt2).not.toContain('geheim!');
+  });
+
+  it('lists leftovers of no open item and deletes only chosen ones a fresh scan finds', async () => {
+    h.core.settings.update({ workspace: { projectsRoot: root } });
+    const c = join(root, 'Community');
+    makeRepo(join(c, 'PR4393'), REPO_URL, true); // open PR
+    makeRepo(join(c, 'PR4000'), REPO_URL, true);
+    mkdirSync(join(c, 'PR4001', 'bin'), { recursive: true }); // half deleted
+    makeRepo(join(c, 'PR4002'), REPO_URL, false); // someone else's repo
+    mkdirSync(join(c, 'Todo-abcdef'));
+    const iis = join(root, 'applicationHost.config');
+    writeFileSync(
+      iis,
+      `<applicationPools><add name="DefaultAppPool" /><add name="PR4393" /><add name="PR4000" /><add name="PR4100" /></applicationPools>
+       <application path="/Web-PR4100" applicationPool="PR4100"><virtualDirectory path="/" physicalPath="${join(c, 'PR4100', 'Web')}" /></application>`,
+    );
+    (workspace as unknown as { deps: { iisConfig: string } }).deps.iisConfig = iis;
+
+    const r = await raw(h.port, { method: 'GET', path: '/api/prs/leftovers', headers: auth });
+    expect(r.json()).toEqual([
+      expect.objectContaining({ id: join(c, 'PR4000'), kind: 'pr', pool: 'PR4000' }),
+      expect.objectContaining({ id: join(c, 'PR4001'), kind: 'pr', pool: null }),
+      expect.objectContaining({
+        id: 'pool:PR4100',
+        kind: 'pool',
+        customer: 'Community',
+        path: join(c, 'PR4100'),
+      }),
+      expect.objectContaining({
+        id: join(c, 'Todo-abcdef'),
+        kind: 'todo',
+        note: 'kein Todo im Organizer',
+      }),
+    ]);
+    expect(r.json<Array<{ note: string | null }>>()[0]!.note).not.toBeNull(); // not a PR of ours
+
+    const removed = await raw(h.port, {
+      method: 'POST',
+      path: '/api/prs/leftovers/remove',
+      headers: auth,
+      body: { ids: [join(c, 'Todo-abcdef'), 'pool:PR4100', join(c, 'PR4393')] },
+    });
+    expect(removed.json()).toEqual([
+      { id: join(c, 'Todo-abcdef'), error: null },
+      { id: 'pool:PR4100', error: null },
+      { id: join(c, 'PR4393'), error: 'nicht (mehr) vorhanden' },
+    ]);
+    expect(existsSync(join(c, 'Todo-abcdef'))).toBe(false);
+    expect(launched).toEqual([
+      expect.objectContaining({
+        script: expect.stringContaining('Remove-PrClone.ps1'),
+        args: ['-Path', join(c, 'PR4100'), '-Force'],
+      }),
+    ]);
   });
 
   it('shows and clears the BORA module cache, and nothing else', async () => {

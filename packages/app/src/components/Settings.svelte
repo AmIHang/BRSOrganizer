@@ -4,6 +4,7 @@
   import { applyTheme, savedTheme, type Theme } from '../lib/theme';
   import { onMount } from 'svelte';
   import { api } from '../lib/api';
+  import Cleanup from './Cleanup.svelte';
   import {
     ignoreAllOtma,
     loadOtma,
@@ -58,6 +59,7 @@
 
   let moduleCache = $state<{ path: string; exists: boolean; bytes: number } | null>(null);
   let confirmingClear = $state(false);
+  let cleaningUp = $state(false);
   const formatBytes = (n: number) =>
     n >= 1024 ** 3
       ? `${(n / 1024 ** 3).toFixed(1)} GB`
@@ -458,6 +460,16 @@
             </div>
           </div>
         {/if}
+      {/if}
+      {#if cleaningUp}
+        <Cleanup onclose={() => (cleaningUp = false)} />
+      {:else}
+        <div class="inline">
+          <span class="hint muted">Hängengebliebene PR-Klone, Agent-Ordner und App-Pools</span>
+          <button type="button" class="cache-clear" onclick={() => (cleaningUp = true)}
+            >Aufräumen …</button
+          >
+        </div>
       {/if}
     </section>
 

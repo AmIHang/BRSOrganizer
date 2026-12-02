@@ -32,6 +32,7 @@ import {
 } from './agents.js';
 import { closeVisualStudio, type CloseIde } from './ide.js';
 import type { Launcher } from './launcher.js';
+import { findLeftovers, IIS_CONFIG, type Leftover } from './leftovers.js';
 import {
   cloneSync,
   findRepo,
@@ -127,6 +128,8 @@ export interface PrWorkspaceDeps {
    * resumed, so not %TEMP% (Storage Sense). Default: the temp folder (tests).
    */
   tasksDir?: string;
+  /** Test hook; default: IIS's applicationHost.config. */
+  iisConfig?: string;
   /** A todo's agent session was opened (and resumed, if it had ended): check its state soon. */
   onAgentOpened?: () => void;
 }
@@ -792,8 +795,9 @@ export class PrWorkspace {
     // git: provisional branch, the agent renames it after its change keeping "-<suffix>" (see the
     // sync). TFVC: the shelveset the agent creates (named like its session).
     const branch = tfvcFolder ? `shelveset/${name}` : `feature/todo-${suffix}`;
-    // TFVC: a workspace folder next to the project folder (as Start-TodoAgent.ps1 creates it).
-    const worktree = tfvcFolder
+    // TFVC: a workspace folder next to the project folder, unless the script has to go elsewhere
+    // (it then prints "WORKTREE: <path>", taken below).
+    let worktree = tfvcFolder
       ? join(dirname(tfvcFolder.replace(/[\\/]+$/, '')), name)
       : join(repo!.customerDir, name);
 
@@ -865,6 +869,7 @@ export class PrWorkspace {
       const reason = /^FEHLER: (.+)$/m.exec(run.stdout)?.[1]?.trim() || `Exit-Code ${run.code}`;
       throw new HttpError(502, 'agent', `Agent-Start fehlgeschlagen: ${reason}`);
     }
+    worktree = /^WORKTREE: (.+)$/m.exec(run.stdout)?.[1]?.trim() || worktree;
     // Only now, with the session started: the agent watcher would take a session still being set
     // up for one that ended ("Claude pausiert"), and a failed start must not look handed off.
     // Also lets the sync turn the todo into the pull request once it shows up.
@@ -1001,6 +1006,83 @@ export class PrWorkspace {
       `Klon ${checkout.clonePath} und App-Pool PR${ref.id} werden gelöscht (UAC bestätigen).`,
     );
     return done;
+  }
+
+  /** What PR clones, agent folders and app pools are left over (for the cleanup in the settings). */
+  leftovers(): Promise<Leftover[]> {
+    const ws = this.deps.core.settings.get().workspace;
+    const list = (type: 'pr' | 'todo') =>
+      this.deps.core.items.list({ type, status: 'all', limit: 1000 });
+    return findLeftovers({
+      projectsRoot: ws.projectsRoot,
+      projectFolders: ws.projectFolders,
+      prs: list('pr'),
+      todos: list('todo'),
+      iisConfig: this.deps.iisConfig ?? IIS_CONFIG,
+    });
+  }
+
+  /**
+   * Deletes the chosen leftovers one after the other (app pools need admin rights: UAC). Only
+   * what a fresh scan still finds is touched, so ids from the app cannot point anywhere else.
+   */
+  async cleanUpLeftovers(ids: string[]): Promise<Array<{ id: string; error: string | null }>> {
+    const found = new Map((await this.leftovers()).map((l) => [l.id, l]));
+    const results: Array<{ id: string; error: string | null }> = [];
+    for (const id of ids) {
+      const l = found.get(id);
+      try {
+        if (!l) throw new Error('nicht (mehr) vorhanden');
+        await this.removeLeftover(l);
+        results.push({ id, error: null });
+      } catch (err) {
+        results.push({ id, error: err instanceof Error ? err.message : String(err) });
+      }
+    }
+    this.invalidateCloneSync();
+    return results;
+  }
+
+  private async removeLeftover(l: Leftover): Promise<void> {
+    if (l.kind !== 'todo') {
+      if (l.kind === 'pool' && existsSync(l.path)) throw new Error(`${l.path} existiert`);
+      if (l.kind === 'pr') {
+        await (this.deps.closeIde ?? closeVisualStudio)(
+          l.path,
+          Number(basename(l.path).slice(2)),
+        ).catch(() => undefined);
+      }
+      const run = await this.deps.launcher.runHidden(this.script('Remove-PrClone.ps1'), [
+        '-Path',
+        l.path,
+        '-Force',
+      ]);
+      // The first one is PrIis.ps1's own reason, the last only "details above".
+      if (run.code !== 0)
+        throw new Error(/FEHLER: (.+)/.exec(run.stdout)?.[1]?.trim() || `Exit-Code ${run.code}`);
+      return;
+    }
+    if (existsSync(join(l.path, '$tf'))) {
+      const run = await this.deps.launcher.runHidden(this.script('Remove-TfvcWorkspace.ps1'), [
+        '-Path',
+        l.path,
+      ]);
+      if (run.code !== 0)
+        throw new Error(/^FEHLER: (.+)$/m.exec(run.stdout)?.[1]?.trim() || `Exit-Code ${run.code}`);
+    } else if (existsSync(join(l.path, '.git'))) {
+      await removeWorktree(l.path).catch((err: unknown) => {
+        const lines = (err instanceof Error ? err.message : String(err)).split(/\r?\n/);
+        throw new Error(
+          lines.filter((x) => x.trim()).pop() ?? 'git worktree remove fehlgeschlagen',
+        );
+      });
+    } else {
+      await rm(l.path, { recursive: true, force: true, maxRetries: 3 });
+    }
+    const todo = this.deps.core.items
+      .list({ type: 'todo', status: 'all', limit: 1000 })
+      .find((t) => t.meta?.agentWorktree === l.path);
+    if (todo) this.deps.core.items.updateTodo(todo.id, { agentWorktree: null }, 'user');
   }
 
   /**

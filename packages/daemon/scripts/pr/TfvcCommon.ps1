@@ -37,5 +37,12 @@ function Get-TfvcMapping([string]$Tf, [string]$Folder) {
   return @{ Collection = $collection; Server = $best.Server + $rest }
 }
 
+# True if a local folder belongs to a TFVC workspace (its own mapping or one of a parent folder).
+function Test-TfvcMapped([string]$Tf, [string]$Folder) {
+  $ErrorActionPreference = 'Continue' # tf writes to stderr; the exit code tells
+  & $Tf workfold ([IO.Path]::GetFullPath($Folder).TrimEnd('\')) 2>&1 | Out-Null
+  return $LASTEXITCODE -eq 0
+}
+
 # Name of the TFVC workspace BRSOrganizer creates for a todo folder (Todo-<id>).
 function Get-AgentWorkspaceName([string]$Name) { return "BRSOrganizer-$Name" }

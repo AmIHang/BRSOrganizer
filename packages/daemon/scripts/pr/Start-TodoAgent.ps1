@@ -18,8 +18,10 @@
 .PARAMETER Branch   New branch for the worktree.
 .PARAMETER PromptFile  File with the task (in TEMP); the agent reads it, so it is kept.
 .PARAMETER TfvcFolder  Project in TFVC instead (mapped local folder): the agent gets a TFVC
-                       workspace of its own in <parent of TfvcFolder><Name> and shelves its
-                       change instead of opening a PR. Root, Project, Repo and Branch are not used.
+                       workspace of its own in <parent of TfvcFolder>\<Name> (or, where the user's
+                       workspace maps that parent, %USERPROFILE%\BRSOrganizer-Agents\<folder>\<Name>;
+                       printed as "WORKTREE: <path>") and shelves its change instead of opening a PR.
+                       Root, Project, Repo and Branch are not used.
 #>
 param(
   [string]$Root,
@@ -52,7 +54,16 @@ if ($TfvcFolder) {
   . (Join-Path $PSScriptRoot 'TfvcCommon.ps1')
   $tf = Find-TfExe
   $map = Get-TfvcMapping $tf $TfvcFolder
-  $worktree = Join-Path (Split-Path ([IO.Path]::GetFullPath($TfvcFolder).TrimEnd('\'))) $Name
+  $projectDir = [IO.Path]::GetFullPath($TfvcFolder).TrimEnd('\')
+  $worktree = Join-Path (Split-Path $projectDir) $Name
+  # A local folder belongs to one workspace only: if the user's workspace maps the parent folder
+  # (e.g. $/ -> C:\_work), the folder next to the project is taken, so go outside.
+  if (Test-TfvcMapped $tf (Split-Path $projectDir)) {
+    if (Test-TfvcMapped $tf $env:USERPROFILE) {
+      throw "Kein freier Ordner fuer den TFVC-Workspace: $(Split-Path $projectDir) und $env:USERPROFILE sind bereits gemappt."
+    }
+    $worktree = Join-Path (Join-Path (Join-Path $env:USERPROFILE 'BRSOrganizer-Agents') (Split-Path $projectDir -Leaf)) $Name
+  }
   if (Test-Path -LiteralPath $worktree) { throw "Ordner existiert bereits: $worktree" }
   $ws = Get-AgentWorkspaceName $Name
   Write-Host "TFVC:     $($map.Server) -> $worktree (Workspace $ws)"
@@ -84,6 +95,7 @@ if ($TfvcFolder) {
     "Arbeitsverzeichnis: $worktree (lokaler TFVC-Workspace $ws, Serverpfad $($map.Server), Collection $($map.Collection)).",
     "TF.exe: $tf"
   )
+  Write-Output "WORKTREE: $worktree"
 } else {
 $repoDir = Join-Path (Join-Path $Root $Project) $Repo
 $worktree = Join-Path (Join-Path $Root $Project) $Name

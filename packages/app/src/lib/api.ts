@@ -4,6 +4,7 @@ import type {
   CompleteResult,
   DaemonStatus,
   Item,
+  Leftover,
   OtmaTicket,
   PrDetails,
   SecretsStatus,
@@ -124,6 +125,11 @@ export const api = {
     moduleCache: () =>
       request<{ path: string; exists: boolean; bytes: number }>('GET', '/api/prs/module-cache'),
     clearModuleCache: () => request<{ path: string }>('POST', '/api/prs/module-cache/clear'),
+    leftovers: () => request<Leftover[]>('GET', '/api/prs/leftovers'),
+    removeLeftovers: (ids: string[]) =>
+      request<Array<{ id: string; error: string | null }>>('POST', '/api/prs/leftovers/remove', {
+        ids,
+      }),
     details: (id: string, fetch = false) =>
       request<PrDetails>('GET', `/api/prs/${id}${fetch ? '?fetch=1' : ''}`),
     cloneOrUpdate: (id: string) => request<{ clonePath: string }>('POST', `/api/prs/${id}/clone`),

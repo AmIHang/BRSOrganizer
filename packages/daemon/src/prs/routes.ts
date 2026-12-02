@@ -47,6 +47,16 @@ export function prRouter(workspace: PrWorkspace, scheduler: Scheduler): Router {
     res.json(await workspace.clearModuleCache());
   });
 
+  // Leftover clones, agent folders and app pools (settings → Aufräumen), and deleting chosen ones.
+  r.get('/leftovers', async (_req, res) => {
+    res.json(await workspace.leftovers());
+  });
+
+  r.post('/leftovers/remove', async (req, res) => {
+    const { ids } = body(z.object({ ids: z.array(z.string().min(1)).max(500) }), req.body);
+    res.json(await workspace.cleanUpLeftovers(ids));
+  });
+
   r.post('/todos/:id/agent/worktree/remove', async (req, res) => {
     res.json(await workspace.removeAgentWorktree(itemId(req)));
   });
