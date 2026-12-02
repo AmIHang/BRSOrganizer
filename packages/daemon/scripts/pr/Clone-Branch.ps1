@@ -101,6 +101,18 @@ function Invoke-Native([string]$Exe, [string[]]$Arguments) {
     if ($LASTEXITCODE -ne 0) { throw "$Exe $($Arguments -join ' ') ist mit Exit-Code $LASTEXITCODE fehlgeschlagen." }
 }
 
+function Remove-StaleIndexLock([string]$Dir) {
+    # Ein abgestuerzter git-Prozess (oder die IDE) hinterlaesst .git\index.lock und blockiert jeden Checkout
+    $lock = Join-Path $Dir '.git\index.lock'
+    for ($i = 0; $i -lt 10 -and (Test-Path $lock); $i++) { Start-Sleep -Seconds 1 }
+    if (-not (Test-Path $lock)) { return }
+    # Laufendes git haelt die Datei offen; laesst sie sich exklusiv oeffnen, ist sie verwaist
+    try { [IO.File]::Open($lock, 'Open', 'ReadWrite', 'None').Dispose() }
+    catch { throw "$lock wird noch von einem anderen Prozess verwendet (Visual Studio/git?) - bitte schliessen und erneut versuchen." }
+    Write-Warning "Verwaiste $lock entfernt."
+    Remove-Item $lock -Force
+}
+
 function Invoke-PrIis([string[]]$IisArgs) {
     # Startet PrIis.ps1 mit Adminrechten (UAC-Abfrage) und zeigt dessen Ausgabe an
     $iisScript = Join-Path $scriptDir 'PrIis.ps1'
@@ -283,6 +295,7 @@ if (Test-Path (Join-Path $target '.git')) {
         if ($answer -notmatch '^(j|ja|y|yes)$') { throw 'Abgebrochen - lokale Aenderungen vorhanden.' }
     }
     Invoke-Native git @('-C', $target, 'fetch', 'origin', $Branch)
+    Remove-StaleIndexLock $target
     Invoke-Native git @('-C', $target, 'checkout', $Branch)
     Invoke-Native git @('-C', $target, 'reset', '--hard', "origin/$Branch")
 } else {
