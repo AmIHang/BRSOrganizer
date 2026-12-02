@@ -10,6 +10,12 @@
   Pop $0
   nsExec::Exec 'taskkill /F /IM amineeded-node.exe'
   Pop $0
+  ; Since 0.4.6 app and daemon run as administrator; this per-user installer cannot end them.
+  ; Then once more elevated (one UAC prompt), else the daemon's files stay locked.
+  nsExec::Exec 'cmd /c tasklist /NH /FI "IMAGENAME eq brsorganizer-node.exe" | find /I "brsorganizer-node.exe"'
+  Pop $0
+  StrCmp $0 "0" 0 +2
+    ExecShellWait "runas" "taskkill.exe" "/F /IM brsorganizer-node.exe /IM BRSOrganizer.exe" SW_HIDE
   Sleep 1000
 !macroend
 
