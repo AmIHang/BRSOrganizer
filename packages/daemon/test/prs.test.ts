@@ -137,7 +137,7 @@ describe('cloneSync with real git', () => {
       remoteGone: false,
       webUrls: [],
     });
-  });
+  }, 30_000); // real git processes, slow on Windows
 
   it('tells whether a PR checkout holds work that must not be deleted', async () => {
     const server = join(dir, 'server.git');
@@ -1009,7 +1009,7 @@ describe('PR workspace via REST', () => {
         args: ['-Path', clone, '-Force'],
       },
     ]);
-  });
+  }, 30_000); // a dozen real git processes, slow on Windows
 
   it('opens, resumes or starts the Claude session of a PR', async () => {
     h.core.settings.update({ workspace: { projectsRoot: root } });
