@@ -746,6 +746,7 @@ export class PrWorkspace {
     branch: string;
     tickets: TicketStatus[];
     mode: 'background' | 'window';
+    bgError?: string;
     session: string;
   }> {
     const todo = this.deps.core.items.get(itemId);
@@ -878,12 +879,15 @@ export class PrWorkspace {
       },
       'user',
     );
+    const background = run.stdout.includes('AGENT-MODE: background');
+    const bgError = /^claude --bg: (.+)$/m.exec(run.stdout)?.[1]?.trim();
     return {
       worktree,
       branch,
       tickets,
       // background: look in with `claude attach <session>`; window: claude has its own console.
-      mode: run.stdout.includes('AGENT-MODE: background') ? 'background' : 'window',
+      mode: background ? 'background' : 'window',
+      ...(!background && bgError && { bgError: bgError.slice(0, 300) }),
       session: name,
     };
   }

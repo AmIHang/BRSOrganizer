@@ -764,7 +764,10 @@ describe('PR workspace via REST', () => {
         stdout: 'claude --bg: Workspace not trusted.\nAGENT-MODE: window\n',
         stderr: '',
       };
-      expect((await handOff()).json()).toMatchObject({ mode: 'window' });
+      expect((await handOff()).json()).toMatchObject({
+        mode: 'window',
+        bgError: 'Workspace not trusted.',
+      });
       expect(h.core.items.get(todo.id).meta?.agentBranch).toBe(
         `feature/todo-${todo.id.slice(-6).toLowerCase()}`,
       );

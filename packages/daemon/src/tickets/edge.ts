@@ -1,4 +1,6 @@
 import { execFile } from 'node:child_process';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 import type { BrowserContext, Cookie } from 'playwright-core';
 import {
   BSM_ORIGIN,
@@ -98,15 +100,27 @@ function httpFor(ctx: BrowserContext, { origin, label }: System): BsmHttp {
 export function edgeTicketSessions(options: EdgeBsmOptions): { bsm: BsmSession; otma: BsmSession } {
   const loginTimeoutMs = options.loginTimeoutMs ?? 5 * 60_000;
   const log = options.log ?? (() => undefined);
-  // Session cookies (no expiry) do not survive closing Edge; carry them to the next run.
-  let sessionCookies: Cookie[] = [];
+  // Session cookies (no expiry) do not survive closing Edge, and a temporary profile has none at
+  // all: the cookies of the last run are carried to the next one.
+  let lastCookies: Cookie[] = [];
   // One Edge per profile at a time: runs are serialized.
   let queue: Promise<unknown> = Promise.resolve();
+  const tempProfiles = new Map<BrowserContext, string>();
+
+  /** Temporary profiles a stuck Edge kept open when they were closed. */
+  const removeTempProfiles = async () => {
+    const parent = dirname(options.profileDir);
+    const prefix = `${basename(options.profileDir)}-tmp-`;
+    const names = await readdir(parent).catch(() => [] as string[]);
+    for (const name of names.filter((n) => n.startsWith(prefix))) {
+      await rm(join(parent, name), { recursive: true, force: true }).catch(() => undefined);
+    }
+  };
 
   const launch = async (headless: boolean) => {
     const { chromium } = await import('playwright-core');
-    const open = () =>
-      chromium.launchPersistentContext(options.profileDir, {
+    const open = (dir: string) =>
+      chromium.launchPersistentContext(dir, {
         channel: 'msedge',
         headless,
         ...(headless ? {} : { viewport: null }),
@@ -117,17 +131,27 @@ export function edgeTicketSessions(options: EdgeBsmOptions): { bsm: BsmSession; 
     // After a hung close the lock was seen to outlive one kill: retry with growing pauses (~15 s).
     for (let attempt = 0; !ctx; attempt++) {
       try {
-        ctx = await open();
+        ctx = await open(options.profileDir);
       } catch (err) {
         const locked = err instanceof Error && /ProcessSingleton|already in use/i.test(err.message);
-        if (!locked || attempt === 3) throw err;
+        if (!locked) throw err;
+        if (attempt === 3) {
+          // The hung Edge can be stuck exiting (HasExited, yet still holding its handles) and no
+          // kill ends it: run in a profile of its own, with the cookies of the last run.
+          log('Edge profile stays locked, using a temporary profile');
+          await removeTempProfiles();
+          const dir = await mkdtemp(`${options.profileDir}-tmp-`);
+          ctx = await open(dir);
+          tempProfiles.set(ctx, dir);
+          break;
+        }
         log('Edge profile still in use, ending the leftover Edge', { attempt });
         await killEdge(options.profileDir);
         await sleep(1_000 * 2 ** attempt);
       }
     }
     const now = Date.now() / 1000;
-    const valid = sessionCookies.filter((c) => c.expires === -1 || c.expires > now);
+    const valid = lastCookies.filter((c) => c.expires === -1 || c.expires > now);
     if (valid.length) await ctx.addCookies(valid);
     return ctx;
   };
@@ -145,15 +169,19 @@ export function edgeTicketSessions(options: EdgeBsmOptions): { bsm: BsmSession; 
       ),
       sleep(CLOSE_TIMEOUT_MS).then(() => false),
     ]);
+    const temp = tempProfiles.get(ctx);
+    tempProfiles.delete(ctx);
     if (!closed) {
       log('Edge did not close, ending its processes');
-      await killEdge(options.profileDir);
+      await killEdge(temp ?? options.profileDir);
     }
+    // A stuck Edge keeps its files open; then the folder stays until the next fallback removes it.
+    if (temp) await rm(temp, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined);
   };
 
   const remember = async (ctx: BrowserContext) => {
     try {
-      sessionCookies = (await ctx.cookies()).filter((c) => c.expires === -1);
+      lastCookies = await ctx.cookies();
     } catch {
       // context already gone
     }

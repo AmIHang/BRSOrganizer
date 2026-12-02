@@ -135,6 +135,8 @@ export const api = {
         tickets: Array<{ kind: 'bsm' | 'otma'; ok: boolean; message?: string }>;
         /** background: claude --bg, `claude attach <session>`; window: its own console. */
         mode: 'background' | 'window';
+        /** window: why claude --bg refused (its first output line). */
+        bgError?: string;
         session: string;
       }>('POST', `/api/prs/todos/${id}/agent`, work ? { work } : undefined),
     /** Removes the agent's worktree (git refuses with uncommitted changes). */

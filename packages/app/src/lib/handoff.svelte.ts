@@ -92,7 +92,7 @@ export async function startHandOff(item: Item, work?: AgentWork): Promise<void> 
     const where =
       r.mode === 'background'
         ? `im Hintergrund (${r.branch}) – ansehen mit „claude attach ${r.session}“`
-        : `im eigenen Fenster (${r.branch}), Hintergrund nicht möglich (Ordner nicht vertraut?)`;
+        : `im eigenen Fenster (${r.branch}), Hintergrund nicht möglich (${r.bgError ?? 'Ordner nicht vertraut?'})`;
     const failed = r.tickets.find((t) => !t.ok);
     done = failed
       ? {
