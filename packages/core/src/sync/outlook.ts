@@ -1,6 +1,7 @@
 import type { MailboxReader, PrMailbox } from './mail-prs.js';
 import type { CalendarReader, OutlookAppointment } from './outlook-calendar.js';
-import { asArray, runPowerShell } from './powershell.js';
+import { runPowerShellForUser } from './as-user.js';
+import { asArray } from './powershell.js';
 
 /**
  * Access to the classic Outlook desktop client via COM (PowerShell).
@@ -14,7 +15,7 @@ $ns = $ol.GetNamespace('MAPI')
 `;
 
 const runOutlookScript = (script: string, env: Record<string, string>, what: string) =>
-  runPowerShell(OUTLOOK_PRELUDE + script, env, what);
+  runPowerShellForUser(OUTLOOK_PRELUDE + script, env, what);
 
 const MAIL_SCRIPT = String.raw`
 $folder = $ns.DefaultStore.GetRootFolder()

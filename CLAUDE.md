@@ -42,6 +42,8 @@ entfernen, damit die echten Credentials unberührt bleiben.
 - Release-Builds laufen als Administrator (`src-tauri/windows/admin.manifest`, nur bei `PROFILE=release`).
   Links deshalb nur über `openUrl` aus `src/lib/system.ts` öffnen (Explorer → normaler Browser), nie direkt
   über `plugin-opener`; Autostart ist eine Aufgabe der Aufgabenplanung (`src-tauri/src/system.rs`).
+  Der Daemon erbt die Rechte: Outlook (COM) nur über `runPowerShellForUser` (`core/src/sync/as-user.ts`),
+  das erhöht über eine Aufgabe „<Datenordner> Outlook“ ohne Adminrechte läuft.
 - Sidecar-Runtime: `pnpm --filter @brsorganizer/app sidecar`; läuft ein Daemon aus dieser Runtime, sperrt er
   `better_sqlite3.node` – vorher `POST /api/shutdown`.
 

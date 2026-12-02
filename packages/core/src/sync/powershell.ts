@@ -35,7 +35,8 @@ $ProgressPreference = 'SilentlyContinue'
       },
       (error, stdout, stderr) => {
         if (error) {
-          const detail = (stderr || error.message).split(/\r?\n/).find((l) => l.trim()) ?? '';
+          const text = clixmlErrors(stderr) ?? (stderr || error.message);
+          const detail = text.split(/\r?\n/).find((l) => l.trim()) ?? '';
           reject(new Error(`${what} could not be read: ${detail.trim()}`));
           return;
         }
@@ -43,6 +44,24 @@ $ProgressPreference = 'SilentlyContinue'
       },
     );
   });
+}
+
+/**
+ * With redirected output PowerShell writes errors as CLIXML ("#< CLIXML" plus XML); returns the
+ * text of its error records, or null for plain stderr.
+ */
+export function clixmlErrors(stderr: string): string | null {
+  if (!stderr.startsWith('#< CLIXML')) return null;
+  const parts = [...stderr.matchAll(/<S S="Error">([\s\S]*?)<\/S>/g)].map((m) =>
+    m[1]!
+      .replace(/_x([0-9A-F]{4})_/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&apos;/g, "'")
+      .replace(/&amp;/g, '&'),
+  );
+  return parts.length ? parts.join('') : null;
 }
 
 /** ConvertTo-Json turns single-element arrays into objects and empty ones into nothing. */
